@@ -353,7 +353,6 @@ object AudioFormatDetector {
                         prettyPrintAudioTrackInfo(context, it)
                         append("\n")
                     }
-                    append("== Audio track HAL format ==\n")
                 }
                 if (halFormat != null) {
                     append("Policy port/track ID: ${halFormat.policyPortId} (session: ${halFormat.audioSessionId})\n")

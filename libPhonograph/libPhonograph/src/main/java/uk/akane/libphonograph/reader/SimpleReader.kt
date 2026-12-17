@@ -74,19 +74,9 @@ object SimpleReader {
         val segments = parentPath.split(File.separatorChar)
             .filter { it.isNotEmpty() }
             .map { it.lowercase(Locale.ROOT) }
-        // Anything organized under a Music folder is user music; rely on MediaStore's
-        // IS_RECORDING flag (API 31+) there instead of guessing from folder names.
-        if ("music" in segments) return false
+        // MediaStore's IS_RECORDING flag is also checked in the query (API 31+); the folder-name
+        // heuristic still applies under a Music tree because call recorders can write there too.
         return segments.any { it in RECORDING_DIR_NAMES }
-    }
-
-    private fun isBlackListed(parentPath: String, blackListSet: Set<String>): Boolean {
-        if (parentPath.isEmpty()) return false
-        return blackListSet.any { raw ->
-            val blocked = raw.trimEnd(File.separatorChar)
-            blocked.isNotEmpty() &&
-                (parentPath == blocked || parentPath.startsWith(blocked + File.separatorChar))
-        }
     }
 
     private fun hasAudioPermission(context: Context): Boolean {
@@ -100,8 +90,6 @@ object SimpleReader {
 
     fun readFromMediaStore(
         context: Context,
-        blackListSet: Set<String> = emptySet(),
-        minSongLengthSeconds: Long = 0L,
         shouldUseEnhancedCoverReading: Boolean? = null,
         albumCoverScheme: String = "gramophoneAlbumCover"
     ): SimpleReaderResult {
@@ -190,12 +178,9 @@ object SimpleReader {
                     val id = cursor.getLong(idCol)
                     val path = cursor.getString(dataCol) ?: continue
                     val durationMs = cursor.getLong(durationCol)
-                    if (minSongLengthSeconds > 0 && durationMs < minSongLengthSeconds * 1000L) {
-                        continue
-                    }
                     val file = File(path)
                     val parentPath = file.parent ?: ""
-                    if (isRecordingPath(parentPath) || isBlackListed(parentPath, blackListSet)) {
+                    if (isRecordingPath(parentPath)) {
                         continue
                     }
 

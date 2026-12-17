@@ -8,6 +8,8 @@ plugins {
     alias(libs.plugins.kotlin.parcelize)
 }
 
+val releaseKeystorePath: String? = System.getenv("ACCORD_KEYSTORE_PATH")
+
 android {
     namespace = "uk.akane.accord"
     compileSdk = 36
@@ -20,9 +22,21 @@ android {
         applicationId = "uk.akane.accord"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0"
     }
+
+    signingConfigs {
+        if (!releaseKeystorePath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("ACCORD_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ACCORD_KEY_ALIAS")
+                keyPassword = System.getenv("ACCORD_KEY_PASSWORD")
+            }
+        }
+    }
+    val releaseSigningConfig = signingConfigs.findByName("release")
 
     buildFeatures {
         buildConfig = true
@@ -41,6 +55,7 @@ android {
 
     buildTypes {
         release {
+            releaseSigningConfig?.let { signingConfig = it }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

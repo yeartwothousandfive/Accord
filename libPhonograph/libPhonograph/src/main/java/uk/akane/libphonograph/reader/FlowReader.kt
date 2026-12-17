@@ -14,11 +14,7 @@ import uk.akane.libphonograph.items.Playlist
 
 class FlowReader(
     private val context: Context,
-    private val minYearFlow: StateFlow<Int>,
-    private val blackListSetFlow: StateFlow<Set<String>>,
     private val shouldUseEnhancedCoverReadingFlow: StateFlow<Boolean?>,
-    private val minSongLengthSecondsFlow: StateFlow<Long>,
-    private val shouldIncludeExtraFormatFlow: StateFlow<Boolean>,
     private val albumCoverScheme: String = "gramophoneAlbumCover"
 ) {
     private val _songListFlow = MutableStateFlow<List<MediaItem>>(emptyList())
@@ -54,8 +50,6 @@ class FlowReader(
     fun refresh() {
         val result = SimpleReader.readFromMediaStore(
             context = context,
-            blackListSet = blackListSetFlow.value,
-            minSongLengthSeconds = minSongLengthSecondsFlow.value,
             shouldUseEnhancedCoverReading = shouldUseEnhancedCoverReadingFlow.value,
             albumCoverScheme = albumCoverScheme
         )

@@ -16,9 +16,9 @@ Requires Android 12 (API 31) or newer.
 
 ## Download
 
-Installable debug APKs are published on the [Releases](../../releases) page. Every push to `master` also runs the CI build in [Actions](../../actions).
+APKs are published on the [Releases](../../releases) page. Every push to `master` also runs the CI build in [Actions](../../actions).
 
-> Debug builds use the application ID `uk.akane.accord.debug`, so they can be installed alongside another copy of Accord.
+Release builds use the application ID `uk.akane.accord` when release signing secrets are configured in CI. Otherwise CI falls back to a debug build (`uk.akane.accord.debug`), which can be installed alongside another copy of Accord.
 
 ## Building from source
 
@@ -34,11 +34,29 @@ Requirements:
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
-GitHub Actions builds the APK automatically on every push to `master`, and publishes a release with the APK attached whenever a `v*` tag is pushed:
+To build a signed release APK locally, provide a keystore and its credentials:
+
+```bash
+export ACCORD_KEYSTORE_PATH=/path/to/release.jks
+export ACCORD_KEYSTORE_PASSWORD=...
+export ACCORD_KEY_ALIAS=...
+export ACCORD_KEY_PASSWORD=...
+export VERSION_NAME=1.2.3 VERSION_CODE=123
+./gradlew assembleRelease
+```
+
+GitHub Actions builds the APK automatically on every push to `master`. On `v*` tags it also publishes a GitHub Release with the APK attached:
 
 ```bash
 git tag v1.0 && git push origin v1.0
 ```
+
+`VERSION_NAME` is derived from the tag (without the leading `v`) and `VERSION_CODE` from the workflow run number, so each release has a strictly increasing version code. Signed release builds replace the debug fallback when these repository secrets are configured:
+
+- `ACCORD_KEYSTORE_BASE64` — base64-encoded release keystore (`.jks`)
+- `ACCORD_KEYSTORE_PASSWORD` — keystore password
+- `ACCORD_KEY_ALIAS` — key alias
+- `ACCORD_KEY_PASSWORD` — key password
 
 ## License
 

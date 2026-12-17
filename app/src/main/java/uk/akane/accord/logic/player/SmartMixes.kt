@@ -168,10 +168,10 @@ object SmartMixes {
     }
 
     private fun isMusic(item: MediaItem): Boolean {
-        // Missing duration is treated as music (unknown), but an explicit 0 or very short
-        // duration is a voice note / jingle and is skipped.
+        // Missing or zero duration usually means the metadata was not scanned; only known short
+        // clips (jingle / voice note) are skipped.
         val d = item.mediaMetadata.durationMs ?: return true
-        return d >= 45_000L
+        return d == 0L || d >= 45_000L
     }
 
     @Volatile
@@ -468,7 +468,8 @@ object SmartMixes {
         allSongs: List<MediaItem>,
         count: Int = 6
     ): List<MediaItem> {
-        val queuedIds = currentQueue.map { it.mediaId }.toSet()
+        val queuedIds = currentQueue.map { it.mediaId }.toSet() +
+            synchronized(session.queuedIds) { session.queuedIds.toSet() }
         return when (session.type) {
             SessionType.DJ -> {
                 val last = currentQueue.lastOrNull()

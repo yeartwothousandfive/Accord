@@ -45,10 +45,8 @@ class Accord : Application(), SingletonImageLoader.Factory {
     lateinit var reader: FlowReader
         private set
 
-    val minSongLengthSecondsFlow = MutableStateFlow<Long>(0)
-    val blackListSetFlow = MutableStateFlow<Set<String>>(setOf())
-    val shouldUseEnhancedCoverReadingFlow = if (hasScopedStorageWithMediaTypes()) null else
-        MutableStateFlow<Boolean?>(true)
+    val shouldUseEnhancedCoverReadingFlow =
+        MutableStateFlow<Boolean?>(if (hasScopedStorageWithMediaTypes()) null else true)
 
     init {
         LSPass.setHiddenApiExemptions("")
@@ -66,19 +64,15 @@ class Accord : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         reader = FlowReader(
             this,
-            MutableStateFlow(0),
-            blackListSetFlow,
-            if (hasScopedStorageWithMediaTypes()) MutableStateFlow(null) else
-                shouldUseEnhancedCoverReadingFlow!!,
-            // TODO: Change this into a setting later
-            minSongLengthSecondsFlow,
-            MutableStateFlow(true),
+            shouldUseEnhancedCoverReadingFlow,
             "gramophoneAlbumCover"
         )
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         return ImageLoader.Builder(context)
+            // Cover art is read from local files; keep it in memory only, no on-disk copy.
+            .diskCache(null)
             .components {
                 add(Fetcher.Factory { data, options, _ ->
                     if (data !is Uri) return@Factory null

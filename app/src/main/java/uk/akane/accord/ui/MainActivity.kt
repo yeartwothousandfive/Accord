@@ -27,6 +27,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import uk.akane.accord.logic.player.AppleMusicFeatures
 import uk.akane.accord.logic.player.SmartMixes
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uk.akane.accord.Accord
@@ -68,6 +69,9 @@ class MainActivity : AppCompatActivity() {
     private var bottomNavigationPanelColor: Int = 0
 
     private var isWindowColorSet: Boolean = false
+
+    private var djJob: Job? = null
+    private var smartSessionGeneration: Int = 0
 
     private var ready: Boolean = false
     private var isHandlingNowPlayingBack: Boolean = false
@@ -414,6 +418,7 @@ class MainActivity : AppCompatActivity() {
         key: String
     ) {
         if (mix.songs.isEmpty()) return
+        invalidateSmartSession()
         val session = SmartMixes.Session(type, key)
         mix.songs.forEach { session.queuedIds.add(it.mediaId) }
         SmartMixes.session = session
@@ -421,6 +426,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun invalidateSmartSession() {
+        djJob?.cancel()
+        djJob = null
+        smartSessionGeneration++
         SmartMixes.session = null
     }
 
@@ -428,11 +436,14 @@ class MainActivity : AppCompatActivity() {
         val allSongs = reader.songListFlow.value
         if (allSongs.isEmpty()) return
         val resolvedSeed = seed ?: getPlayer()?.currentMediaItem
+        invalidateSmartSession()
+        val generation = smartSessionGeneration
         // Planning is O(n^2) over the library, keep it off the main thread.
-        lifecycleScope.launch {
+        djJob = lifecycleScope.launch {
             val plan = withContext(Dispatchers.Default) {
                 SmartMixes.buildDjPlan(resolvedSeed, allSongs, length = 15)
             }
+            if (generation != smartSessionGeneration) return@launch
             if (plan.queue.isEmpty()) return@launch
             val session = SmartMixes.Session(SmartMixes.SessionType.DJ, SmartMixes.DJ_ID).apply {
                 plan.queue.forEach { queuedIds.add(it.mediaId) }
@@ -444,6 +455,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity, firstNote, Toast.LENGTH_LONG).show()
             }
             playSongs(plan.queue, 0, shuffle = false, clearSmartSession = false)
+            djJob = null
         }
     }
 

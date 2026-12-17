@@ -80,7 +80,9 @@ class QueuePreviewAdapter(
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
         super.onDetachedFromRecyclerView(recyclerView)
         pendingItems = null
-        diffScope.cancel()
+        // Keep diffScope alive: the same adapter can be re-attached to a RecyclerView.
+        diffJob?.cancel()
+        diffJob = null
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {

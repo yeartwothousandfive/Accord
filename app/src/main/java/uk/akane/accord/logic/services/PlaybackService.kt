@@ -634,8 +634,21 @@ class PlaybackService : MediaLibraryService(), MediaSessionService.Listener,
         mediaSession
 
     // Configure commands available to the controller in onConnect()
+    private fun isTrustedController(
+        session: MediaSession,
+        controller: MediaSession.ControllerInfo
+    ): Boolean =
+        controller.isTrusted ||
+            session.isMediaNotificationController(controller) ||
+            session.isAutoCompanionController(controller) ||
+            session.isAutomotiveController(controller)
+
     override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo)
             : MediaSession.ConnectionResult {
+        if (!isTrustedController(session, controller)) {
+            Log.w(TAG, "Rejecting untrusted controller ${controller.packageName}")
+            return MediaSession.ConnectionResult.reject()
+        }
         val builder = MediaSession.ConnectionResult.AcceptedResultBuilder(session)
         val availableSessionCommands =
             MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()

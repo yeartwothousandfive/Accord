@@ -34,6 +34,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uk.akane.accord.BuildConfig
@@ -68,8 +70,32 @@ class LastPlayedManager(
 
     var allowSavingState = true
     private val prefs by lazy { context.getSharedPreferences("LastPlayedManager", 0) }
-    // Serialized so overlapping save() calls are written in the order they were requested.
-    private val saveScope = CoroutineScope(Dispatchers.IO.limitedParallelism(1))
+
+    private data class SaveSnapshot(
+        val data: MediaItemsWithStartPosition,
+        val repeatMode: Int,
+        val shuffleModeEnabled: Boolean,
+        val playbackParameters: PlaybackParameters,
+        val persistent: CircularShuffleOrder.Persistent?,
+        val ended: Boolean
+    )
+
+    // Saves are processed one at a time in the order they were requested. A failing save must not
+    // cancel later saves, so the scope uses a SupervisorJob and each task logs its own error.
+    private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val saveQueue = Channel<SaveSnapshot>(Channel.UNLIMITED)
+
+    init {
+        saveScope.launch {
+            for (snapshot in saveQueue) {
+                try {
+                    writeSnapshot(snapshot)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to save playlist state", e)
+                }
+            }
+        }
+    }
 
     private fun dumpPlaylist(): MediaItemsWithStartPosition {
         val items = mutableListOf<MediaItem>()
@@ -103,62 +129,73 @@ class LastPlayedManager(
             CircularShuffleOrder.Persistent(controller.exoPlayer.shuffleOrder as CircularShuffleOrder)
         else null
         val ended = controller.playbackState == Player.STATE_ENDED
-        saveScope.launch {
-            if (BuildConfig.DEBUG) {
-                Log.d(
-                    TAG, "saving playlist (${data.mediaItems.size} items, repeat $repeatMode, " +
-                            "shuffle $shuffleModeEnabled, ended $ended)..."
-                )
-            }
-            val lastPlayed = PrefsListUtils.dump(
-                data.mediaItems.map {
-                    val b = SafeDelimitedStringConcat(":")
-                    // add new entries at the bottom and remember they are null for upgrade path
-                    b.writeStringUnsafe("ver_" + 1)
-                    b.writeStringSafe(it.mediaId)
-                    b.writeUri(it.localConfiguration?.uri)
-                    b.writeStringSafe(it.localConfiguration?.mimeType)
-                    b.writeStringSafe(it.mediaMetadata.title)
-                    b.writeStringSafe(it.mediaMetadata.artist)
-                    b.writeStringSafe(it.mediaMetadata.albumTitle)
-                    b.writeStringSafe(it.mediaMetadata.albumArtist)
-                    b.writeUri(it.mediaMetadata.artworkUri)
-                    b.writeInt(it.mediaMetadata.trackNumber)
-                    b.writeInt(it.mediaMetadata.discNumber)
-                    b.writeInt(it.mediaMetadata.recordingYear)
-                    b.writeInt(it.mediaMetadata.releaseYear)
-                    b.writeBool(it.mediaMetadata.isBrowsable)
-                    b.writeBool(it.mediaMetadata.isPlayable)
-                    b.writeLong(it.mediaMetadata.addDate)
-                    b.writeStringSafe(it.mediaMetadata.writer)
-                    b.writeStringSafe(it.mediaMetadata.compilation)
-                    b.writeStringSafe(it.mediaMetadata.composer)
-                    b.writeStringSafe(it.mediaMetadata.genre)
-                    b.writeInt(it.mediaMetadata.recordingDay)
-                    b.writeInt(it.mediaMetadata.recordingMonth)
-                    b.writeLong(it.mediaMetadata.artistId)
-                    b.writeLong(it.mediaMetadata.albumId)
-                    b.writeStringSafe(it.mediaMetadata.author)
-                    b.writeLong(it.mediaMetadata.durationMs)
-                    b.writeLong(it.mediaMetadata.modifiedDate)
-                    b.writeStringSafe(it.mediaMetadata.cdTrackNumber?.toString())
-                    b.writeLong(it.mediaMetadata.albumYear?.toLong())
-                    b.writeStringSafe(it.mediaMetadata.filePath)
-                    b.toString()
-                })
-            prefs.edit {
-                putStringSet("last_played_lst", lastPlayed.first)
-                putString("last_played_grp", lastPlayed.second)
-                putInt("last_played_idx", data.startIndex)
-                putLong("last_played_pos", data.startPositionMs)
-                putInt("repeat_mode", repeatMode)
-                putBoolean("shuffle", shuffleModeEnabled)
-                putString("shuffle_persist", persistent?.toString())
-                putBoolean("ended", ended)
-                putFloat("speed", playbackParameters.speed)
-                putFloat("pitch", playbackParameters.pitch)
-                apply()
-            }
+        saveQueue.trySend(
+            SaveSnapshot(data, repeatMode, shuffleModeEnabled, playbackParameters, persistent, ended)
+        )
+    }
+
+    private fun writeSnapshot(snapshot: SaveSnapshot) {
+        val data = snapshot.data
+        val repeatMode = snapshot.repeatMode
+        val shuffleModeEnabled = snapshot.shuffleModeEnabled
+        val playbackParameters = snapshot.playbackParameters
+        val persistent = snapshot.persistent
+        val ended = snapshot.ended
+
+        if (BuildConfig.DEBUG) {
+            Log.d(
+                TAG, "saving playlist (${data.mediaItems.size} items, repeat $repeatMode, " +
+                        "shuffle $shuffleModeEnabled, ended $ended)..."
+            )
+        }
+        val lastPlayed = PrefsListUtils.dump(
+            data.mediaItems.map {
+                val b = SafeDelimitedStringConcat(":")
+                // add new entries at the bottom and remember they are null for upgrade path
+                b.writeStringUnsafe("ver_" + 1)
+                b.writeStringSafe(it.mediaId)
+                b.writeUri(it.localConfiguration?.uri)
+                b.writeStringSafe(it.localConfiguration?.mimeType)
+                b.writeStringSafe(it.mediaMetadata.title)
+                b.writeStringSafe(it.mediaMetadata.artist)
+                b.writeStringSafe(it.mediaMetadata.albumTitle)
+                b.writeStringSafe(it.mediaMetadata.albumArtist)
+                b.writeUri(it.mediaMetadata.artworkUri)
+                b.writeInt(it.mediaMetadata.trackNumber)
+                b.writeInt(it.mediaMetadata.discNumber)
+                b.writeInt(it.mediaMetadata.recordingYear)
+                b.writeInt(it.mediaMetadata.releaseYear)
+                b.writeBool(it.mediaMetadata.isBrowsable)
+                b.writeBool(it.mediaMetadata.isPlayable)
+                b.writeLong(it.mediaMetadata.addDate)
+                b.writeStringSafe(it.mediaMetadata.writer)
+                b.writeStringSafe(it.mediaMetadata.compilation)
+                b.writeStringSafe(it.mediaMetadata.composer)
+                b.writeStringSafe(it.mediaMetadata.genre)
+                b.writeInt(it.mediaMetadata.recordingDay)
+                b.writeInt(it.mediaMetadata.recordingMonth)
+                b.writeLong(it.mediaMetadata.artistId)
+                b.writeLong(it.mediaMetadata.albumId)
+                b.writeStringSafe(it.mediaMetadata.author)
+                b.writeLong(it.mediaMetadata.durationMs)
+                b.writeLong(it.mediaMetadata.modifiedDate)
+                b.writeStringSafe(it.mediaMetadata.cdTrackNumber?.toString())
+                b.writeLong(it.mediaMetadata.albumYear?.toLong())
+                b.writeStringSafe(it.mediaMetadata.filePath)
+                b.toString()
+            })
+        prefs.edit {
+            putStringSet("last_played_lst", lastPlayed.first)
+            putString("last_played_grp", lastPlayed.second)
+            putInt("last_played_idx", data.startIndex)
+            putLong("last_played_pos", data.startPositionMs)
+            putInt("repeat_mode", repeatMode)
+            putBoolean("shuffle", shuffleModeEnabled)
+            putString("shuffle_persist", persistent?.toString())
+            putBoolean("ended", ended)
+            putFloat("speed", playbackParameters.speed)
+            putFloat("pitch", playbackParameters.pitch)
+            apply()
         }
     }
 
